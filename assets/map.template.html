@@ -1,0 +1,593 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>システム全体マップ</title>
+<style>
+  :root { color-scheme: light; --ink: #17253e; --muted: #536582; --line: #d6deea; --accent: #234c9e; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f2f5fa; color: var(--ink); font: 15px/1.55 system-ui, sans-serif; }
+  button, input, select { font: inherit; color: inherit; }
+  button, select { cursor: pointer; }
+  button, input, select { border: 1px solid var(--line); border-radius: 6px; padding: .4rem .6rem; background: white; }
+  button:hover, button[aria-pressed="true"] { background: #eaf1ff; border-color: #7a97d0; }
+  :focus-visible { outline: 3px solid #315fc1; outline-offset: 2px; }
+  [hidden] { display: none !important; }
+  header { background: white; border-bottom: 1px solid var(--line); padding: 1.15rem clamp(1rem, 3vw, 2.6rem); }
+  h1, h2, p { margin: 0; }
+  h1 { font-size: clamp(1.45rem, 2.5vw, 2rem); }
+  h2 { font-size: 1rem; margin-bottom: .5rem; }
+  p + p { margin-top: .5rem; }
+  #description, .muted { color: var(--muted); }
+  .shell { display: grid; grid-template-columns: minmax(155px, 205px) minmax(0, 1fr) minmax(185px, 245px); gap: 1rem; align-items: start; padding: 1rem; }
+  aside, .panel { background: white; border: 1px solid var(--line); border-radius: 10px; }
+  aside { padding: .85rem; }
+  aside section + section { margin-top: 1.1rem; }
+  nav { display: grid; gap: .4rem; }
+  nav button { text-align: left; width: 100%; }
+  #search { width: 100%; margin-bottom: .4rem; }
+  #matches { margin-top: .4rem; }
+  #matches button { background: #f5f8ff; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; padding: .7rem; }
+  .controls + .controls { border-top: 1px solid var(--line); }
+  .controls label { display: flex; gap: .35rem; align-items: center; }
+  .controls select { max-width: 100%; min-width: 0; }
+  .zoom { display: flex; gap: .35rem; align-items: center; }
+  .zoom output { min-width: 3.5em; text-align: center; }
+  #viewport { overflow: auto; border-top: 1px solid var(--line); height: clamp(350px, 63vh, 850px); background: #f4f6fa; cursor: grab; }
+  #viewport.panning { cursor: grabbing; user-select: none; }
+  #stage { margin: 0 auto; position: relative; background: white; }
+  #stage svg, #source-image { display: block; width: 100%; height: 100%; }
+  #source-image { position: absolute; inset: 0; }
+  #stage svg { position: relative; }
+  #trail { padding: .55rem .75rem; border-top: 1px solid var(--line); color: var(--accent); }
+  #details .group { font-size: .85rem; color: var(--muted); margin-bottom: .35rem; }
+  #details ul, #details ol { padding-left: 1.25rem; margin: .6rem 0 0; }
+  #details li + li { margin-top: .25rem; }
+  #details li button { text-align: left; }
+  #clear { margin-top: .7rem; }
+  @media (max-width: 1020px) {
+    .shell { grid-template-columns: 165px minmax(0, 1fr); }
+    #details-panel { grid-column: 2; }
+  }
+  @media (max-width: 640px) {
+    .shell { grid-template-columns: minmax(0, 1fr); padding: .6rem; gap: .6rem; }
+    main { grid-row: 1; }
+    #details-panel { grid-column: 1; grid-row: 2; }
+    nav { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+    #viewport { height: 50vh; }
+    .controls label { flex: 1 1 100%; }
+  }
+</style>
+</head>
+<body>
+<header><h1 id="title"></h1><p id="description"></p></header>
+<div class="shell">
+  <aside aria-label="マップの案内">
+    <section>
+      <h2>領域を探す</h2>
+      <input id="search" type="search" placeholder="部品・役割を検索" aria-label="部品・役割を検索">
+      <small id="match-count" class="muted" role="status"></small>
+      <nav id="matches" aria-label="検索結果" hidden></nav>
+      <nav id="regions" aria-label="領域"></nav>
+    </section>
+    <section id="routes-section">
+      <h2>経路を追う</h2>
+      <nav id="routes" aria-label="代表的な経路"></nav>
+    </section>
+  </aside>
+  <main class="panel" aria-label="システム全体図">
+    <div id="planner" class="controls">
+      <label>出発点 <select id="start"></select></label>
+      <label>何をする？ <select id="goal"></select></label>
+    </div>
+    <div class="controls">
+      <button id="original-view" type="button" aria-pressed="true">構造図</button>
+      <button id="structure-view" type="button" aria-pressed="false">部品図（SVG）</button>
+      <div class="zoom" role="group" aria-label="表示倍率">
+        <button id="fit" type="button">全体</button>
+        <button id="minus" type="button" aria-label="縮小">−</button>
+        <output id="zoom-label" aria-label="表示倍率"></output>
+        <button id="plus" type="button" aria-label="拡大">＋</button>
+      </div>
+      <button id="save-svg" type="button">SVG保存</button>
+      <button id="save-image" type="button">元画像を保存</button>
+    </div>
+    <div id="viewport" tabindex="0" aria-label="システム図。スクロールまたはドラッグで移動できます">
+      <div id="stage"><img id="source-image" alt="" draggable="false" hidden></div>
+    </div>
+    <div id="trail" role="status" hidden></div>
+  </main>
+  <aside id="details-panel" aria-label="選択した部品と経路の詳細">
+    <div id="details" aria-live="polite"></div>
+    <button id="clear" type="button" hidden>選択を解除</button>
+  </aside>
+</div>
+<script type="application/json" id="map-data">__SYSTEM_MAP_DATA__</script>
+<script>
+"use strict";
+const by = id => document.getElementById(id);
+const data = JSON.parse(by("map-data").textContent);
+const {regions, nodes, edges, routes, image} = data;
+const nodeBy = new Map(nodes.map(node => [node.id, node]));
+const regionBy = new Map(regions.map(region => [region.id, region]));
+const startIds = [...new Set(routes.map(route => route.steps[0]))];
+const viewport = by("viewport");
+const stage = by("stage");
+const svgNS = "http://www.w3.org/2000/svg";
+const svgStyle = `
+  .map-back { fill: white; }
+  text { font-family: system-ui, sans-serif; }
+  .zone rect { fill: #f5f7fb; stroke: #aab8cc; }
+  .zone text { font-size: 17px; font-weight: 700; }
+  .edge-line { fill: none; stroke: #64748b; stroke-width: 2; }
+  .support .edge-line { stroke-dasharray: 6 5; }
+  .edge text { font-size: 10px; fill: #334660; paint-order: stroke; stroke: white; stroke-width: 4px; stroke-linejoin: round; }
+  .node { cursor: pointer; }
+  .card { fill: #e8eef8; stroke: #9aaccc; }
+  .external .card { fill: #fff2d4; stroke: #ba9b57; }
+  .node-name { font-size: 15px; font-weight: 700; fill: #17253e; }
+  .node-summary { font-size: 11px; fill: #526481; }
+  .hit { fill: transparent; stroke: transparent; stroke-width: 4; }
+  .overlay .edge { visibility: hidden; }
+  .overlay .edge.active { visibility: visible; }
+  .overlay .edge text { display: none; }
+  .edge.dim, .node.dim, .zone.dim { opacity: .23; }
+  .edge.active .edge-line { stroke: #0757c1; stroke-width: 4; }
+  .node.active .card { fill: #dbeaff; stroke: #0757c1; stroke-width: 2.5; }
+  .node.active .hit, .node.selected .hit, .node:focus-visible .hit, .node:hover .hit { fill: #327be528; stroke: #0757c1; }
+  .node.selected .card, .node:focus-visible .card, .node:hover .card { stroke: #0757c1; stroke-width: 3; }
+  .node.match .card, .node.match .hit { stroke: #855119; stroke-width: 3; }
+  .node:focus { outline: none; }
+  .edge.active .runner { fill: #1570e9; stroke: white; stroke-width: 2; }
+  @media (prefers-reduced-motion: reduce) { .runner { display: none; } }
+`;
+
+let view = image ? "original" : "structure";
+let selectedRegion = "";
+let selectedNode = "";
+let selectedStart = "";
+let selectedRoute = null;
+let zoom = 1;
+let fitted = true;
+
+function html(tag, value, className) {
+  const element = document.createElement(tag);
+  if (value) element.textContent = value;
+  if (className) element.className = className;
+  return element;
+}
+
+function svg(tag, attrs = {}, content = "") {
+  const element = document.createElementNS(svgNS, tag);
+  for (const [key, value] of Object.entries(attrs)) element.setAttribute(key, value);
+  if (content) element.textContent = content;
+  return element;
+}
+
+function button(label, action) {
+  const element = html("button", label);
+  element.type = "button";
+  element.addEventListener("click", action);
+  return element;
+}
+
+function option(value, label) {
+  const element = html("option", label);
+  element.value = value;
+  return element;
+}
+
+function normal(value) {
+  return String(value ?? "").normalize("NFKC").toLocaleLowerCase();
+}
+
+function dimensions(mode = view) {
+  return mode === "original" ? data.originalCanvas || data.canvas : data.canvas;
+}
+
+function box(item, mode = view) {
+  return mode === "original" ? item.originalBox || item.box : item.box;
+}
+
+function rectShape(bounds, attrs = {}) {
+  const [x, y, width, height] = bounds;
+  return svg("rect", {x, y, width, height, rx: 6, ...attrs});
+}
+
+function linePoints(edge, mode) {
+  if (mode === "original" && edge.originalPoints) return edge.originalPoints;
+  if (edge.points && (mode === "structure" || (
+    !data.originalCanvas && !nodeBy.get(edge.from).originalBox && !nodeBy.get(edge.to).originalBox
+  ))) return edge.points;
+  const [x, y, w, h] = box(nodeBy.get(edge.from), mode);
+  const [u, v, p, q] = box(nodeBy.get(edge.to), mode);
+  const ax = x + w / 2;
+  const ay = y + h / 2;
+  const bx = u + p / 2;
+  const by = v + q / 2;
+  if (Math.abs(bx - ax) >= Math.abs(by - ay)) {
+    return [[bx >= ax ? x + w : x, ay], [bx >= ax ? u : u + p, by]];
+  }
+  return [[ax, by >= ay ? y + h : y], [bx, by >= ay ? v : v + q]];
+}
+
+function marker(mode, active) {
+  const key = mode + (active ? "-active" : "-base");
+  const element = svg("marker", {id: key, viewBox: "0 0 10 10", refX: 9, refY: 5,
+    markerWidth: 5, markerHeight: 5, orient: "auto-start-reverse"});
+  element.append(svg("path", {d: "M0 0L10 5L0 10Z", fill: active ? "#0757c1" : "#64748b"}));
+  return element;
+}
+
+function keyOf(a, b) {
+  return a + ">" + b;
+}
+
+function makeSvg(mode) {
+  const [width, height] = dimensions(mode);
+  const overlay = mode === "original";
+  const graph = svg("svg", {viewBox: `0 0 ${width} ${height}`, width, height,
+    role: "group", "aria-label": overlay ? "元画像のクリック領域" : "システムの部品図"});
+  if (overlay) graph.classList.add("overlay");
+  graph.append(svg("style", {}, svgStyle));
+  const defs = svg("defs");
+  defs.append(marker(mode, false), marker(mode, true));
+  graph.append(defs);
+  const zoneElements = new Map();
+  if (!overlay) {
+    graph.append(svg("rect", {width, height, class: "map-back"}));
+    for (const region of regions) {
+      const bounds = box(region, mode);
+      const zone = svg("g", {class: "zone"});
+      zone.append(rectShape(bounds), svg("text", {x: bounds[0] + 14, y: bounds[1] + 28, fill: region.color}, region.name));
+      graph.append(zone);
+      zoneElements.set(region.id, zone);
+    }
+  }
+  const edgeElements = new Map();
+  for (const edge of edges) {
+    const group = svg("g", {class: edge.kind === "support" ? "edge support" : "edge",
+      "aria-hidden": "true"});
+    const points = linePoints(edge, mode);
+    const path = points.map(([x, y], index) => (index ? "L" : "M") + x + " " + y).join(" ");
+    const line = svg("path", {d: path, class: "edge-line", "marker-end": `url(#${mode}-base)`});
+    group.append(line);
+    if (edge.label && !overlay) {
+      const a = points[Math.floor((points.length - 1) / 2)];
+      const b = points[Math.ceil((points.length - 1) / 2)];
+      const horizontal = Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]);
+      group.append(svg("text", {
+        x: (a[0] + b[0]) / 2 + (horizontal ? 0 : 5),
+        y: (a[1] + b[1]) / 2 - 5,
+        "text-anchor": horizontal ? "middle" : "start"
+      }, edge.label));
+    }
+    graph.append(group);
+    edgeElements.set(keyOf(edge.from, edge.to), {group, line, path});
+  }
+  const nodeElements = new Map();
+  for (const node of nodes) {
+    const bounds = box(node, mode);
+    const [x, y] = bounds;
+    const group = svg("g", {class: "node", tabindex: 0, role: "button",
+      "aria-label": node.name + "。 " + node.summary, "aria-pressed": "false"});
+    group.append(svg("title", {}, node.name + " — " + node.summary));
+    if (overlay) {
+      group.append(rectShape(bounds, {class: "hit"}));
+    } else {
+      if (regionBy.get(node.region).tone === "external") group.classList.add("external");
+      group.append(rectShape(bounds, {class: "card"}),
+        svg("text", {x: x + 9, y: y + 20, class: "node-name"}, node.name),
+        svg("text", {x: x + 9, y: y + 37, class: "node-summary"}, node.summary));
+    }
+    group.addEventListener("click", () => selectNode(node.id));
+    group.addEventListener("keydown", event => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        selectNode(node.id);
+      }
+    });
+    graph.append(group);
+    nodeElements.set(node.id, group);
+  }
+  stage.append(graph);
+  return {graph, zoneElements, edgeElements, nodeElements};
+}
+
+const diagrams = {structure: makeSvg("structure")};
+if (image) {
+  by("source-image").src = image.src;
+  by("source-image").alt = data.originalAlt;
+  diagrams.original = makeSvg("original");
+}
+
+function renderPlanner() {
+  by("start").value = selectedStart;
+  const goals = routes.filter(route => route.steps[0] === selectedStart);
+  by("goal").replaceChildren(option("", "目的を選ぶ"), ...goals.map(route => option(route.id, route.name)));
+  by("goal").disabled = !goals.length;
+  by("goal").value = selectedRoute?.id || "";
+}
+
+function renderDetails() {
+  const target = by("details");
+  target.replaceChildren();
+  const node = nodeBy.get(selectedNode);
+  const region = regionBy.get(node?.region || selectedRegion);
+  if (node || region) {
+    if (node) target.append(html("p", region.name, "group"));
+    target.append(html("h2", node?.name || region.name));
+    if (node) {
+      target.append(html("p", node.detail || node.summary));
+      const neighbors = edges.filter(edge => edge.from === node.id || edge.to === node.id);
+      if (neighbors.length) {
+        const list = html("ul");
+        for (const edge of neighbors) {
+          const outgoing = edge.from === node.id;
+          const other = nodeBy.get(outgoing ? edge.to : edge.from);
+          const item = html("li");
+          item.append(button((outgoing ? "→ " : "← ") + other.name, () => selectNode(other.id, true)));
+          list.append(item);
+        }
+        target.append(list);
+      }
+    } else {
+      const list = html("ul");
+      for (const member of nodes.filter(item => item.region === region.id)) {
+        const item = html("li");
+        item.append(button(member.name, () => selectNode(member.id, true)));
+        list.append(item);
+      }
+      target.append(list);
+    }
+  }
+  if (selectedRoute) {
+    target.append(html("p", "選択中の経路", "group"), html("h2", selectedRoute.name), html("p", selectedRoute.summary));
+    const list = html("ol");
+    for (const id of selectedRoute.steps) list.append(html("li", nodeBy.get(id).name));
+    target.append(list);
+  }
+  if (!target.childElementCount) {
+    target.append(html("h2", "全体の流れ"),
+      html("p", "出発点と目的を選ぶと経路が光ります。部品を選ぶと役割と接続先を読めます。"));
+  }
+  by("clear").hidden = !selectedRegion && !selectedNode && !selectedStart && !by("search").value;
+}
+
+function updateEdge(info, mode, active, dim) {
+  const wasActive = info.group.classList.contains("active");
+  info.group.classList.toggle("active", active);
+  info.group.classList.toggle("dim", dim);
+  info.line.setAttribute("marker-end", `url(#${mode}-${active ? "active" : "base"})`);
+  if (!active) info.group.querySelector(".runner")?.remove();
+  if (active && !wasActive && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const runner = svg("circle", {class: "runner", r: 4});
+    runner.append(svg("animateMotion", {path: info.path, dur: "2.8s", repeatCount: "indefinite"}));
+    info.group.append(runner);
+  }
+}
+
+function renderHighlights() {
+  const query = normal(by("search").value.trim());
+  const hits = new Set(query ? nodes.filter(node => normal(
+    [node.name, node.summary, node.detail, regionBy.get(node.region).name].join(" ")
+  ).includes(query)).map(node => node.id) : []);
+  const related = new Set(selectedNode ? [selectedNode, ...edges.flatMap(edge => {
+    if (edge.from === selectedNode) return [edge.to];
+    if (edge.to === selectedNode) return [edge.from];
+    return [];
+  })] : []);
+  const routeNodes = new Set(selectedRoute?.steps || []);
+  const routeEdges = new Set(selectedRoute?.steps.slice(1).map(
+    (id, index) => keyOf(selectedRoute.steps[index], id)) || []);
+
+  for (const [mode, diagram] of Object.entries(diagrams)) {
+    for (const [id, element] of diagram.nodeElements) {
+      const inRegion = selectedRegion && nodeBy.get(id).region === selectedRegion;
+      const active = routeNodes.has(id) || inRegion;
+      element.classList.toggle("active", !!active);
+      element.classList.toggle("match", hits.has(id));
+      element.classList.toggle("selected", id === selectedNode);
+      element.setAttribute("aria-pressed", String(id === selectedNode));
+      element.classList.toggle("dim", query ? !hits.has(id) && !active && id !== selectedNode :
+        !!(selectedRoute || selectedRegion || selectedNode) && !active && !related.has(id));
+    }
+    for (const [id, element] of diagram.zoneElements) {
+      element.classList.toggle("dim", !!selectedRegion && id !== selectedRegion);
+    }
+    for (const edge of edges) {
+      const key = keyOf(edge.from, edge.to);
+      const active = routeEdges.has(key) || edge.from === selectedNode || edge.to === selectedNode;
+      updateEdge(diagram.edgeElements.get(key), mode, active, !!(selectedRoute || selectedNode) && !active);
+    }
+  }
+
+  by("match-count").textContent = query ? `${hits.size}件の部品` : "";
+  by("matches").hidden = !query;
+  by("matches").replaceChildren(...[...hits].map(id => button(nodeBy.get(id).name, () => selectNode(id, true))));
+  for (const element of by("regions").children) {
+    element.setAttribute("aria-pressed", String(element.dataset.region === selectedRegion));
+  }
+  for (const element of by("routes").children) {
+    element.setAttribute("aria-pressed", String(element.dataset.route === selectedRoute?.id));
+  }
+  by("trail").hidden = !selectedRoute;
+  by("trail").textContent = selectedRoute?.steps.map(id => nodeBy.get(id).name).join(" → ") || "";
+  renderDetails();
+}
+
+function setZoom(value) {
+  zoom = Math.min(3, Math.max(.05, value));
+  const [width, height] = dimensions();
+  stage.style.width = width * zoom + "px";
+  stage.style.height = height * zoom + "px";
+  by("zoom-label").value = Math.round(zoom * 100) + "%";
+}
+
+function fit() {
+  fitted = true;
+  const [width, height] = dimensions();
+  setZoom(Math.min(1, (viewport.clientWidth - 2) / width, (viewport.clientHeight - 2) / height));
+  viewport.scrollTo(0, 0);
+}
+
+function centerOn(item, minimum) {
+  const [x, y, width, height] = box(item);
+  const maxFit = Math.min(viewport.clientWidth / width, viewport.clientHeight / height) * .9;
+  fitted = false;
+  setZoom(Math.min(Math.max(zoom, minimum), maxFit));
+  viewport.scrollTo((x + width / 2) * zoom - viewport.clientWidth / 2,
+    (y + height / 2) * zoom - viewport.clientHeight / 2);
+}
+
+function changeZoom(factor) {
+  const x = (viewport.scrollLeft + viewport.clientWidth / 2) / zoom;
+  const y = (viewport.scrollTop + viewport.clientHeight / 2) / zoom;
+  fitted = false;
+  setZoom(zoom * factor);
+  viewport.scrollTo(x * zoom - viewport.clientWidth / 2, y * zoom - viewport.clientHeight / 2);
+}
+
+function selectNode(id, center = false) {
+  selectedNode = id;
+  selectedRegion = "";
+  renderHighlights();
+  if (center) centerOn(nodeBy.get(id), .85);
+}
+
+function activateRoute(id) {
+  selectedRoute = routes.find(route => route.id === id) || null;
+  if (selectedRoute) selectedStart = selectedRoute.steps[0];
+  selectedNode = "";
+  selectedRegion = "";
+  renderPlanner();
+  renderHighlights();
+  if (selectedRoute) fit();
+}
+
+function switchView(mode) {
+  view = mode;
+  for (const [name, diagram] of Object.entries(diagrams)) {
+    diagram.graph.style.display = name === mode ? "" : "none";
+    by(name + "-view").setAttribute("aria-pressed", String(name === mode));
+  }
+  by("source-image").hidden = mode !== "original";
+  fit();
+  if (selectedNode) centerOn(nodeBy.get(selectedNode), .85);
+  if (selectedRegion) centerOn(regionBy.get(selectedRegion), .8);
+}
+
+function save(url, name) {
+  const link = html("a");
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
+
+function filename() {
+  return data.title.replace(/[\\/:*?"<>|]/g, "-");
+}
+
+function exportSvg() {
+  const copy = diagrams[view].graph.cloneNode(true);
+  for (const item of copy.querySelectorAll(".runner")) item.remove();
+  if (view === "original") {
+    const [width, height] = dimensions();
+    const background = svg("image", {width, height, href: image.src});
+    copy.prepend(background);
+  }
+  const blob = new Blob([new XMLSerializer().serializeToString(copy)], {type: "image/svg+xml"});
+  const url = URL.createObjectURL(blob);
+  save(url, filename() + ".svg");
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+by("title").textContent = document.title = data.title;
+by("description").textContent = data.description;
+by("original-view").hidden = by("save-image").hidden = !image;
+by("structure-view").hidden = !image;
+by("planner").hidden = by("routes-section").hidden = !routes.length;
+
+for (const region of regions) {
+  const element = button(region.name, () => {
+    selectedRegion = selectedRegion === region.id ? "" : region.id;
+    selectedNode = "";
+    selectedRoute = null;
+    selectedStart = "";
+    renderPlanner();
+    renderHighlights();
+    if (selectedRegion) centerOn(region, .8);
+  });
+  element.dataset.region = region.id;
+  by("regions").append(element);
+}
+
+for (const route of routes) {
+  const element = button(route.name, () => activateRoute(route.id));
+  element.dataset.route = route.id;
+  by("routes").append(element);
+}
+
+by("start").append(option("", "出発点を選ぶ"), ...startIds.map(id => option(id, nodeBy.get(id).name)));
+by("start").addEventListener("change", event => {
+  selectedStart = event.target.value;
+  activateRoute("");
+});
+by("goal").addEventListener("change", event => activateRoute(event.target.value));
+by("search").addEventListener("input", renderHighlights);
+by("clear").addEventListener("click", () => {
+  by("search").value = "";
+  selectedStart = "";
+  activateRoute("");
+  fit();
+  by("search").focus();
+});
+by("structure-view").addEventListener("click", () => switchView("structure"));
+by("original-view").addEventListener("click", () => switchView("original"));
+by("fit").addEventListener("click", fit);
+by("plus").addEventListener("click", () => changeZoom(1.25));
+by("minus").addEventListener("click", () => changeZoom(.8));
+by("save-svg").addEventListener("click", exportSvg);
+by("save-image").addEventListener("click", () => save(image.src, filename() + image.extension));
+
+let drag;
+let suppressClick = false;
+viewport.addEventListener("pointerdown", event => {
+  if (event.button !== 0 || event.pointerType === "touch" || !stage.contains(event.target)) return;
+  drag = {id: event.pointerId, x: event.clientX, y: event.clientY,
+    left: viewport.scrollLeft, top: viewport.scrollTop, moved: false};
+});
+viewport.addEventListener("pointermove", event => {
+  if (!drag || drag.id !== event.pointerId) return;
+  const dx = event.clientX - drag.x;
+  const dy = event.clientY - drag.y;
+  if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+  if (!drag.moved) viewport.setPointerCapture(event.pointerId);
+  drag.moved = true;
+  viewport.classList.add("panning");
+  viewport.scrollTo(drag.left - dx, drag.top - dy);
+});
+function endDrag(event) {
+  if (!drag || drag.id !== event.pointerId) return;
+  suppressClick = drag.moved && event.type === "pointerup";
+  drag = null;
+  viewport.classList.remove("panning");
+  if (suppressClick) setTimeout(() => { suppressClick = false; }, 0);
+}
+window.addEventListener("pointerup", endDrag);
+window.addEventListener("pointercancel", endDrag);
+viewport.addEventListener("click", event => {
+  if (suppressClick) event.stopPropagation();
+}, true);
+new ResizeObserver(() => { if (fitted) fit(); }).observe(viewport);
+
+renderPlanner();
+renderHighlights();
+switchView(view);
+</script>
+</body>
+</html>

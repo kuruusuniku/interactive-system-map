@@ -1,0 +1,51 @@
+{
+  "title": "街の図書館システム",
+  "description": "公開カタログ、貸出通知、更新の流れをたどれます。",
+  "originalAlt": "架空の図書館システム。中央に利用者から蔵書データまで、左に配備、右にメールと監視を示す。",
+  "canvas": [1280, 810],
+  "regions": [
+    {"id": "people", "name": "使う人", "color": "#324667", "box": [270, 35, 740, 120]},
+    {"id": "entry", "name": "入口", "color": "#6943a2", "box": [270, 198, 740, 125]},
+    {"id": "app", "name": "アプリ", "color": "#2f579a", "box": [270, 364, 740, 125]},
+    {"id": "data", "name": "データと定期処理", "color": "#805091", "box": [270, 530, 740, 125]},
+    {"id": "deploy", "name": "配備", "color": "#8b5c21", "box": [28, 198, 202, 291]},
+    {"id": "external", "name": "外部連携・監視", "color": "#86701e", "tone": "external", "box": [1050, 364, 202, 291]}
+  ],
+  "nodes": [
+    {"id": "reader", "region": "people", "name": "利用者", "summary": "本を探す", "detail": "公開カタログで本と在庫を調べます。", "box": [330, 85, 170, 50]},
+    {"id": "staff", "region": "people", "name": "図書館員", "summary": "貸出を記録する", "detail": "業務画面から貸出を登録します。", "box": [555, 85, 170, 50]},
+    {"id": "maintainer", "region": "people", "name": "開発担当", "summary": "変更を届ける", "detail": "レビュー済みの変更を配備します。", "box": [780, 85, 170, 50]},
+    {"id": "gateway", "region": "entry", "name": "Webの入口", "summary": "HTTPSを受け付ける", "box": [330, 248, 170, 50]},
+    {"id": "staff-portal", "region": "entry", "name": "業務画面", "summary": "職員の操作を受け付ける", "box": [555, 248, 170, 50]},
+    {"id": "catalog", "region": "app", "name": "カタログ", "summary": "蔵書を検索する", "box": [330, 414, 170, 50]},
+    {"id": "loans", "region": "app", "name": "貸出サービス", "summary": "貸出を記録する", "box": [555, 414, 170, 50]},
+    {"id": "books", "region": "data", "name": "蔵書データ", "summary": "蔵書と在庫を保存", "box": [330, 580, 170, 50]},
+    {"id": "loan-records", "region": "data", "name": "貸出データ", "summary": "貸出履歴を保存", "box": [555, 580, 170, 50]},
+    {"id": "reminder", "region": "data", "name": "通知ジョブ", "summary": "返却予定日を確認", "box": [780, 580, 170, 50]},
+    {"id": "repository", "region": "deploy", "name": "ソース管理", "summary": "変更を管理", "box": [47, 248, 164, 50]},
+    {"id": "pipeline", "region": "deploy", "name": "配備パイプライン", "summary": "検証後に反映", "box": [47, 414, 164, 50]},
+    {"id": "mail", "region": "external", "name": "メール配信", "summary": "返却案内の配信先", "box": [1069, 580, 164, 50]},
+    {"id": "logs", "region": "external", "name": "監視とログ", "summary": "業務処理を監視", "box": [1069, 414, 164, 50]}
+  ],
+  "edges": [
+    {"from": "reader", "to": "gateway"},
+    {"from": "staff", "to": "staff-portal"},
+    {"from": "gateway", "to": "catalog"},
+    {"from": "staff-portal", "to": "loans"},
+    {"from": "catalog", "to": "books", "label": "蔵書を読む"},
+    {"from": "loans", "to": "loan-records", "label": "貸出を保存"},
+    {"from": "loans", "to": "logs", "kind": "support", "label": "ログ"},
+    {"from": "reminder", "to": "loan-records", "label": "期限を確認"},
+    {"from": "reminder", "to": "mail", "label": "返却案内"},
+    {"from": "maintainer", "to": "repository", "kind": "support", "points": [[865,85],[865,22],[250,22],[250,222],[129,222],[129,248]]},
+    {"from": "repository", "to": "pipeline", "kind": "support"},
+    {"from": "pipeline", "to": "catalog", "kind": "support"}
+  ],
+  "routes": [
+    {"id": "search-books", "name": "本を探す", "summary": "公開画面から蔵書情報を読み込みます。", "steps": ["reader", "gateway", "catalog", "books"]},
+    {"id": "register-loan", "name": "貸出を登録する", "summary": "図書館員が貸出記録を保存します。", "steps": ["staff", "staff-portal", "loans", "loan-records"]},
+    {"id": "check-logs", "name": "業務ログを確認する", "summary": "業務画面から処理された操作のログをたどります。", "steps": ["staff", "staff-portal", "loans", "logs"]},
+    {"id": "deploy-update", "name": "カタログを更新する", "summary": "レビュー済みの変更が検証を経て反映されます。", "steps": ["maintainer", "repository", "pipeline", "catalog"]},
+    {"id": "send-reminder", "name": "返却案内を送る", "summary": "返却予定日を確認し、対象の利用者にメールを送ります。", "steps": ["reminder", "mail"]}
+  ]
+}
